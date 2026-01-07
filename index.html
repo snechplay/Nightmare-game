@@ -1,0 +1,921 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Nightmare 3D: Ultimate Light Fix</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Creepster&family=Special+Elite&family=Press+Start+2P&display=swap');
+
+        body {
+            margin: 0; overflow: hidden; background-color: #000;
+            font-family: 'Special Elite', monospace; user-select: none;
+        }
+
+        #canvas-container { 
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 0; 
+            background: #050505;
+        }
+
+        /* --- UI LAYER --- */
+        .ui-layer {
+            position: absolute; pointer-events: none; z-index: 10;
+            width: 100%; height: 100%;
+        }
+        .interactive { pointer-events: auto; }
+
+        /* HUD */
+        .hud-container {
+            position: absolute; inset: 0; padding: 20px;
+            display: flex; flex-direction: column; justify-content: space-between;
+        }
+
+        .pause-btn {
+            background: #900; color: white; border: 2px solid #f00;
+            font-family: 'Creepster', cursive; font-size: 1.5rem;
+            padding: 5px 20px; border-radius: 5px; cursor: pointer;
+            box-shadow: 0 0 10px #500; transition: all 0.2s;
+        }
+        .pause-btn:hover { background: #c00; transform: scale(1.05); }
+
+        .status-box { text-align: right; color: #aaa; background: rgba(0,0,0,0.5); padding: 10px; border-radius: 8px; }
+        .bar-container {
+            width: 150px; height: 10px; background: #222; border: 1px solid #444;
+            margin-top: 2px; margin-bottom: 8px; position: relative;
+        }
+        .bar-fill { height: 100%; transition: width 0.2s; }
+        
+        .controls-bottom {
+            display: flex; justify-content: center; gap: 15px; margin-bottom: 20px;
+        }
+        .btn {
+            background: rgba(10, 10, 10, 0.9); border: 1px solid #500; color: #c00;
+            padding: 15px 30px; font-family: 'Creepster', cursive; font-size: 1.4rem;
+            cursor: pointer; transition: 0.2s; text-shadow: 0 0 5px #500;
+        }
+        .btn:active { background: #500; color: white; transform: scale(0.95); }
+
+        /* Pantallas */
+        .screen-overlay {
+            position: fixed; inset: 0; background: rgba(0,0,0,0.95); z-index: 100;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+        }
+        
+        #sheets-overlay {
+            position: fixed; left: 0; right: 0; height: 100%; background: #0a0a1a; z-index: 50;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            top: 100%; transition: top 0.6s cubic-bezier(0.25, 1, 0.5, 1);
+            box-shadow: 0 -20px 50px rgba(0,0,0,0.8);
+        }
+        #sheets-overlay.active { top: 0%; }
+        .sheet-border {
+            position: absolute; top: 0; width: 100%; height: 50px;
+            background: linear-gradient(to bottom, #1a1a2e, #0a0a1a);
+            border-bottom: 2px solid #333;
+        }
+        .sheet-text { color: #555; font-family: 'Creepster'; font-size: 2rem; margin-top: 20px; opacity: 0; transition: opacity 0.5s 0.3s; }
+        #sheets-overlay.active .sheet-text { opacity: 1; }
+        
+        #jumpscare-overlay {
+            position: fixed; inset: 0; background: black; z-index: 200; display: none;
+            align-items: center; justify-content: center;
+        }
+        .scare-svg { width: 90vmin; height: 90vmin; animation: shake 0.1s infinite; }
+        @keyframes shake { 0% { transform: translate(2px, 2px); } 50% { transform: translate(-2px, -2px); } 100% { transform: translate(0,0); } }
+
+        /* --- MINIJUEGO 2D --- */
+        #minigame-container {
+            position: fixed; inset: 0; background: #111; z-index: 500;
+            display: none; align-items: center; justify-content: center;
+            flex-direction: column;
+        }
+        
+        .crt-monitor {
+            position: relative;
+            padding: 10px;
+            background: #222;
+            border-radius: 10px;
+            box-shadow: 0 0 40px rgba(0,0,0,0.8);
+        }
+        
+        #mini-canvas {
+            border: 4px solid #444; 
+            image-rendering: pixelated; 
+            background: #000;
+            max-width: 90vw; max-height: 70vh;
+            display: block;
+        }
+
+        .scanlines {
+            position: absolute; top: 0; left: 0; right: 0; bottom: 0;
+            background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.25) 50%), linear-gradient(90deg, rgba(255, 0, 0, 0.06), rgba(0, 255, 0, 0.02), rgba(0, 0, 255, 0.06));
+            background-size: 100% 2px, 3px 100%;
+            pointer-events: none;
+            z-index: 502;
+        }
+
+        .retro-text {
+            font-family: 'Press Start 2P', cursive; color: white; margin-bottom: 20px;
+            text-align: center; line-height: 1.5; text-shadow: 2px 2px #000;
+        }
+        
+        #golden-jumpscare {
+            position: fixed; inset: 0; background: black; z-index: 300; display: none;
+            align-items: center; justify-content: center;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="canvas-container"></div>
+
+    <!-- UI JUEGO 3D -->
+    <div id="ui-game" class="ui-layer" style="display:none;">
+        <div class="hud-container">
+            <div class="flex justify-between items-start">
+                <div>
+                    <div id="ui-night" class="text-3xl text-red-600 font-[Creepster]">NOCHE 1</div>
+                    <div id="ui-clock" class="text-4xl text-white font-bold">12:00 AM</div>
+                </div>
+                <div class="flex flex-col items-end gap-2 interactive">
+                    <button onclick="game.togglePause()" class="pause-btn">|| PAUSA</button>
+                    <div class="status-box">
+                        <div class="flex justify-end gap-2 text-xs uppercase"><span>Música</span> <span id="val-music" class="text-red-500">100%</span></div>
+                        <div class="bar-container"><div id="bar-music" class="bar-fill bg-red-700" style="width: 100%"></div></div>
+                        <div class="flex justify-end gap-2 text-xs uppercase"><span>Batería</span> <span id="val-battery" class="text-blue-500">100%</span></div>
+                        <div class="bar-container"><div id="bar-battery" class="bar-fill bg-blue-600" style="width: 100%"></div></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="controls-bottom interactive">
+                <button class="btn" onclick="world.rotateCamera()">GIRAR (A/D)</button>
+                <button class="btn" onmousedown="game.setLight(true)" onmouseup="game.setLight(false)" ontouchstart="game.setLight(true)" ontouchend="game.setLight(false)">LINTERNA (SPC)</button>
+                <button class="btn" onclick="game.windMusic()">MÚSICA (M)</button>
+                <button class="btn" onclick="game.toggleHide()">SÁBANAS (S)</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- SÁBANAS -->
+    <div id="sheets-overlay" onclick="game.toggleHide()" class="interactive cursor-pointer">
+        <div class="sheet-border"></div>
+        <p class="sheet-text">ESCONDIDO (CLICK PARA SALIR)</p>
+    </div>
+
+    <!-- MINIJUEGO 2D -->
+    <div id="minigame-container">
+        <h2 class="retro-text text-yellow-400">ICE CREAM DOG</h2>
+        <p id="mini-timer" class="retro-text text-red-500 text-xl">60</p>
+        <div class="crt-monitor">
+            <canvas id="mini-canvas" width="320" height="240"></canvas>
+            <div class="scanlines"></div>
+        </div>
+        <p class="retro-text text-xs mt-4 text-gray-400">WASD: Moverse | Objetivo: Sirve a los niños</p>
+        <button id="btn-mini-exit" onclick="minigame.quit()" class="btn mt-4 hidden">SALIR</button>
+    </div>
+
+    <!-- MENÚS -->
+    <div id="menu-screen" class="screen-overlay">
+        <h1 class="text-7xl text-red-600 font-[Creepster] animate-pulse text-center">NIGHTMARE 3D<br><span class="text-3xl text-gray-500 font-sans">Ultimate</span></h1>
+        
+        <button id="btn-continue" onclick="game.start(true)" class="btn mb-2 w-72 text-green-500 border-green-800" style="display:none;">CONTINUAR</button>
+        <button onclick="game.start(false)" class="btn mb-2 w-72">NUEVO JUEGO</button>
+        
+        <div id="level-select" style="display:none;" class="flex flex-wrap gap-2 justify-center w-96 mt-4">
+            <button onclick="game.startNight(1)" class="btn p-2 text-sm">1</button>
+            <button onclick="game.startNight(2)" class="btn p-2 text-sm">2</button>
+            <button onclick="game.startNight(3)" class="btn p-2 text-sm">3</button>
+            <button onclick="game.startNight(4)" class="btn p-2 text-sm">4</button>
+            <button onclick="game.startNight(5)" class="btn p-2 text-sm">5</button>
+            <button onclick="game.startNight(6)" class="btn p-2 text-sm">6</button>
+            <button onclick="game.startNight(7)" class="btn p-2 text-sm text-red-500">7</button>
+        </div>
+
+        <button onclick="minigame.start('practice')" class="btn w-72 text-yellow-500 border-yellow-800 text-lg mt-4">PRÁCTICA HELADOS</button>
+    </div>
+
+    <div id="pause-screen" class="screen-overlay" style="display:none; background: rgba(0,0,0,0.85);">
+        <h2 class="text-6xl text-white font-[Creepster] mb-8">PAUSA</h2>
+        <button onclick="game.togglePause()" class="btn w-64 mb-4 text-white border-white">REANUDAR</button>
+        <button onclick="game.quit()" class="btn w-64 text-red-500 border-red-800">MENÚ PRINCIPAL</button>
+    </div>
+
+    <div id="end-screen" class="screen-overlay" style="display:none;">
+        <h2 id="end-title" class="text-7xl text-red-600 font-[Creepster] mb-4">MUERTO</h2>
+        <p id="end-reason" class="text-white text-xl mb-4">...</p>
+        <p id="save-msg" class="text-green-500 text-sm mb-8 font-bold" style="display:none;">¡PROGRESO GUARDADO!</p>
+        <button id="btn-retry" onclick="game.retry()" class="btn w-64 mb-4 text-white border-white">REINTENTAR</button>
+        <button onclick="game.quit()" class="btn w-64">VOLVER AL MENÚ</button>
+    </div>
+
+    <div id="jumpscare-overlay">
+        <div id="jumpscare-content"></div>
+    </div>
+
+    <!-- JUMPSCARE FINAL (Golden Retriever) -->
+    <div id="golden-jumpscare">
+        <svg viewBox="0 0 100 100" class="scare-svg">
+            <path d="M20,30 Q50,0 80,30 L85,70 Q50,90 15,70 Z" fill="#D4AF37" stroke="#8B4513" stroke-width="1"/>
+            <ellipse cx="50" cy="60" rx="15" ry="12" fill="#111"/>
+            <circle cx="50" cy="55" r="4" fill="black"/>
+            <circle cx="35" cy="45" r="6" fill="#000"/>
+            <circle cx="35" cy="45" r="1" fill="#fff"/>
+            <circle cx="65" cy="45" r="6" fill="#000"/>
+            <circle cx="65" cy="45" r="1" fill="#fff"/>
+            <path d="M15,30 Q5,50 15,70" fill="#C5A028" stroke="#8B4513"/>
+            <path d="M85,30 Q95,50 85,70" fill="#C5A028" stroke="#8B4513"/>
+            <path d="M38,70 L40,75 L42,70 L44,75 L46,70" fill="white"/>
+            <path d="M54,70 L56,75 L58,70 L60,75 L62,70" fill="white"/>
+        </svg>
+    </div>
+
+    <script>
+        // --- MOTOR DE AUDIO ---
+        const audioSys = {
+            ctx: null, masterGain: null,
+            init() {
+                if(this.ctx) return;
+                const AC = window.AudioContext || window.webkitAudioContext;
+                this.ctx = new AC();
+                this.masterGain = this.ctx.createGain();
+                this.masterGain.gain.value = 0.5; 
+                this.masterGain.connect(this.ctx.destination);
+            },
+            resume() { if(this.ctx && this.ctx.state === 'suspended') this.ctx.resume(); },
+            playTone(freq, type, duration, vol=0.2) {
+                if(!this.ctx) return;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+                gain.gain.setValueAtTime(vol, this.ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + duration);
+                osc.connect(gain);
+                gain.connect(this.masterGain);
+                osc.start();
+                osc.stop(this.ctx.currentTime + duration);
+            },
+            playJumpscare() {
+                if(!this.ctx) return;
+                const t = this.ctx.currentTime;
+                // Capa 1
+                const o1 = this.ctx.createOscillator(); const g1 = this.ctx.createGain();
+                o1.type = 'sawtooth'; o1.frequency.setValueAtTime(200, t); o1.frequency.exponentialRampToValueAtTime(2000, t + 0.5);
+                g1.gain.setValueAtTime(0.8, t); g1.gain.linearRampToValueAtTime(0, t + 2);
+                o1.connect(g1); g1.connect(this.masterGain); o1.start(); o1.stop(t+2);
+                // Capa 2
+                const o2 = this.ctx.createOscillator(); const g2 = this.ctx.createGain();
+                o2.type = 'square'; o2.frequency.setValueAtTime(50, t); o2.frequency.linearRampToValueAtTime(100, t + 1);
+                g2.gain.setValueAtTime(0.6, t); g2.gain.linearRampToValueAtTime(0, t + 1.5);
+                o2.connect(g2); g2.connect(this.masterGain); o2.start(); o2.stop(t+1.5);
+            }
+        };
+
+        // --- TECLADO ---
+        const keys = {};
+        window.addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; });
+        window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+
+        // --- 1. MOTOR 3D ---
+        const world = {
+            scene: null, camera: null, renderer: null,
+            objects: {}, lights: {}, camGroup: null,
+            targetRotationY: 0, lookingAt: 'door', targetCameraY: 1.6,
+
+            init() {
+                if (typeof THREE === 'undefined') return;
+                const container = document.getElementById('canvas-container');
+                container.innerHTML = '';
+                this.scene = new THREE.Scene();
+                this.scene.background = new THREE.Color(0x020202);
+                this.scene.fog = new THREE.FogExp2(0x020202, 0.08);
+                this.camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+                this.camera.position.set(0, 1.6, 0);
+                this.renderer = new THREE.WebGLRenderer({ antialias: true });
+                this.renderer.setSize(window.innerWidth, window.innerHeight);
+                this.renderer.shadowMap.enabled = true;
+                container.appendChild(this.renderer.domElement);
+                this.buildRoom(); this.buildOutside(); this.buildLighting();
+            },
+            
+            createPosterTexture(title, c1, c2, sym) {
+                const cvs = document.createElement('canvas'); cvs.width = 256; cvs.height = 384;
+                const ctx = cvs.getContext('2d');
+                const grd = ctx.createLinearGradient(0,0,0,384); grd.addColorStop(0,c1); grd.addColorStop(1,c2);
+                ctx.fillStyle = grd; ctx.fillRect(0,0,256,384);
+                ctx.fillStyle = 'rgba(255,255,255,0.2)'; ctx.beginPath();
+                if(sym==='star'){ for(let i=0;i<5;i++){ ctx.lineTo(128+60*Math.cos((18+i*72)*Math.PI/180),150-60*Math.sin((18+i*72)*Math.PI/180)); } }
+                else if(sym==='circle'){ ctx.arc(128,150,60,0,2*Math.PI); }
+                else { ctx.moveTo(128,90); ctx.lineTo(180,210); ctx.lineTo(76,210); }
+                ctx.fill(); ctx.fillStyle='white'; ctx.font='bold 30px Arial'; ctx.textAlign='center';
+                ctx.fillText(title.toUpperCase(),128,300); ctx.font='16px Arial'; ctx.fillText("THE MOVIE",128,330);
+                return new THREE.CanvasTexture(cvs);
+            },
+
+            buildRoom() {
+                // MATERIALES BRILLANTES PARA QUE LA LUZ REFLEJE BIEN
+                const matWall = new THREE.MeshPhongMaterial({ color: 0x666677, shininess: 20 });
+                const matFloor = new THREE.MeshPhongMaterial({ color: 0x4d3827, shininess: 10 });
+                
+                const floor = new THREE.Mesh(new THREE.PlaneGeometry(6, 6), matFloor); floor.rotation.x = -Math.PI/2; floor.receiveShadow=true; this.scene.add(floor);
+                const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(6, 6), matWall); ceiling.rotation.x = Math.PI/2; ceiling.position.y=3; this.scene.add(ceiling);
+                
+                const wLeft = new THREE.Mesh(new THREE.BoxGeometry(0.2, 3, 6), matWall); wLeft.position.set(-3, 1.5, 0); this.scene.add(wLeft);
+                const wRight = new THREE.Mesh(new THREE.BoxGeometry(0.2, 3, 6), matWall); wRight.position.set(3, 1.5, 0); this.scene.add(wRight);
+                const fLeft = new THREE.Mesh(new THREE.BoxGeometry(2.4, 3, 0.2), matWall); fLeft.position.set(-1.8, 1.5, -3); this.scene.add(fLeft);
+                const fRight = new THREE.Mesh(new THREE.BoxGeometry(2.4, 3, 0.2), matWall); fRight.position.set(1.8, 1.5, -3); this.scene.add(fRight);
+                const fTop = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.8, 0.2), matWall); fTop.position.set(0, 2.6, -3); this.scene.add(fTop);
+                
+                const bLeft = new THREE.Mesh(new THREE.BoxGeometry(2.25, 3, 0.2), matWall); bLeft.position.set(1.875, 1.5, 3); this.scene.add(bLeft);
+                const bRight = new THREE.Mesh(new THREE.BoxGeometry(2.25, 3, 0.2), matWall); bRight.position.set(-1.875, 1.5, 3); this.scene.add(bRight);
+                const bBot = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.75, 0.2), matWall); bBot.position.set(0, 0.375, 3); this.scene.add(bBot);
+                const bTop = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.75, 0.2), matWall); bTop.position.set(0, 2.625, 3); this.scene.add(bTop);
+
+                // Muebles
+                const bedGroup = new THREE.Group(); bedGroup.position.set(2, 0, -1.5);
+                const mattress = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.4, 2.8), new THREE.MeshPhongMaterial({ color: 0xeeeeee })); mattress.position.y = 0.4;
+                const blanket = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.2, 1.8), new THREE.MeshPhongMaterial({ color: 0x000088 })); blanket.position.set(0, 0.5, 0.5);
+                bedGroup.add(mattress); bedGroup.add(blanket); this.scene.add(bedGroup);
+
+                const techGroup = new THREE.Group(); techGroup.position.set(-2, 0, 2); techGroup.rotation.y = Math.PI * 0.2;
+                const table = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.6, 0.8), new THREE.MeshPhongMaterial({ color: 0x222222 })); table.position.y = 0.3;
+                techGroup.add(table); this.scene.add(techGroup);
+
+                const p1 = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 1.2), new THREE.MeshBasicMaterial({ map: this.createPosterTexture("Hero", "orange","red","star") })); p1.position.set(-1.8, 2, -2.89); this.scene.add(p1);
+                
+                this.createEntity('door', 0, 0, -3.5, 'standard');
+                this.createEntity('window', 0, 0, 3.5, 'standard');
+                this.createEntity('door_pale', 0, 0, -3.2, 'pale');
+                this.createEntity('grotesque', 0, 0, -3.5, 'grotesque');
+            },
+            
+            buildOutside() {
+                const stairGroup = new THREE.Group(); stairGroup.position.set(0, 0, -3.2);
+                const woodMat = new THREE.MeshPhongMaterial({ color: 0x3d2817 });
+                for(let i=0; i<8; i++) { const step = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.2, 0.5), woodMat); step.position.set(0, i*0.25, -i*0.5); stairGroup.add(step); }
+                const stairWall = new THREE.Mesh(new THREE.BoxGeometry(0.1, 3, 5), new THREE.MeshPhongMaterial({color:0x222222})); stairWall.position.set(0.8, 0, -2); stairGroup.add(stairWall);
+                this.scene.add(stairGroup);
+
+                const treeGroup = new THREE.Group(); treeGroup.position.set(0, 0, 4);
+                const trunkMat = new THREE.MeshPhongMaterial({color: 0x332211}); const leafMat = new THREE.MeshPhongMaterial({color: 0x112211});
+                for(let i=0; i<5; i++) {
+                    const t = new THREE.Group(); const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.3, 3), trunkMat); trunk.position.y = 1.5;
+                    const leaves = new THREE.Mesh(new THREE.ConeGeometry(1.5, 3, 8), leafMat); leaves.position.y = 3.5;
+                    t.add(trunk); t.add(leaves); t.position.set((Math.random()-0.5)*6, -1, 2 + Math.random()*5); treeGroup.add(t);
+                }
+                this.scene.add(treeGroup);
+            }, 
+            buildLighting() {
+                const ambient = new THREE.AmbientLight(0xffffff, 0.2); this.scene.add(ambient); 
+                const bulb = new THREE.PointLight(0xffaa55, 0.3, 10); bulb.position.set(0, 2.5, 0); this.scene.add(bulb);
+                
+                // LINTERNA MEJORADA: INTENSIDAD ALTA + ÁNGULO ÓPTIMO
+                this.lights.flashlight = new THREE.SpotLight(0xffffff, 0); 
+                this.lights.flashlight.angle = Math.PI / 9; // Un poco más abierto para asegurar visibilidad
+                this.lights.flashlight.penumbra = 0.1; // Bordes definidos
+                this.lights.flashlight.distance = 80; 
+                this.lights.flashlight.decay = 1;
+                
+                // LUZ DE REBOTE (IMPORTANTE PARA QUE NO SE VEA NEGRO SI NO APUNTAS BIEN)
+                this.lights.bounce = new THREE.PointLight(0xffffff, 0, 15);
+
+                this.camGroup = new THREE.Group(); 
+                this.camGroup.add(this.camera); 
+                this.camGroup.add(this.lights.flashlight); 
+                this.camGroup.add(this.lights.bounce);
+                this.camGroup.add(this.lights.flashlight.target); 
+                this.lights.flashlight.target.position.set(0, 0, -10); 
+                
+                this.scene.add(this.camGroup);
+            },
+
+            createEntity(name, x, y, z, type) {
+                const group = new THREE.Group(); group.position.set(x, y, z);
+                let col = 0x050505; 
+                if(type === 'pale') col = 0xdddddd; 
+                if(type === 'grotesque') col = 0x330000; 
+
+                const mat = new THREE.MeshPhongMaterial({ color: col });
+                
+                const torso = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.9, 0.3), mat); torso.position.y = 1.1; group.add(torso);
+                const head = new THREE.Mesh(new THREE.SphereGeometry(0.3, 16, 16), mat); head.position.y = 1.75; group.add(head);
+                
+                let armLen = 0.8; if(type==='grotesque') armLen = 1.2;
+                const armG = new THREE.CylinderGeometry(0.08,0.08,armLen); 
+                const aL = new THREE.Mesh(armG, mat); aL.position.set(-0.4,1.1,0); group.add(aL);
+                const aR = new THREE.Mesh(armG, mat); aR.position.set(0.4,1.1,0); group.add(aR);
+
+                const eyeMat = new THREE.MeshBasicMaterial({ color: type==='pale' ? 0x000000 : 0xff0000 });
+                const eL = new THREE.Mesh(new THREE.SphereGeometry(0.04), eyeMat); eL.position.set(-0.1, 1.8, 0.25); group.add(eL);
+                const eR = new THREE.Mesh(new THREE.SphereGeometry(0.04), eyeMat); eR.position.set(0.1, 1.8, 0.25); group.add(eR);
+
+                group.visible = false; this.objects[name] = group; this.scene.add(group);
+            },
+
+            update(dt) {
+                if(this.camGroup) this.camGroup.rotation.y += (this.targetRotationY - this.camGroup.rotation.y) * 5 * dt;
+                this.camera.position.y += (this.targetCameraY - this.camera.position.y) * 4 * dt;
+                this.renderer.render(this.scene, this.camera);
+            },
+            rotateCamera() { if (this.lookingAt === 'door') { this.lookingAt = 'window'; this.targetRotationY = Math.PI; } else { this.lookingAt = 'door'; this.targetRotationY = 0; } game.setLight(false); },
+            setVisible(name, visible) { if(this.objects[name]) this.objects[name].visible = visible; }
+        };
+
+        // --- MINIGAME (8-BIT STYLE) ---
+        const minigame = {
+            active: false, canvas: null, ctx: null, mode: 'story',
+            player: {x: 140, y: 150, w: 20, h: 20, color: '#FFD700', holding: null},
+            customers: [], machines: [], score: 0, targetScore: 5,
+            timeLeft: 60, timerInterval: null, arcadeInterval: null,
+            
+            init() {
+                this.canvas = document.getElementById('mini-canvas');
+                if(this.canvas) this.ctx = this.canvas.getContext('2d');
+                this.machines = [{type: 'pink', x: 20, y: 20, w: 40, h: 40, color: '#ff66cc'}, {type: 'brown', x: 260, y: 20, w: 40, h: 40, color: '#8b4513'}];
+            },
+            start(mode) {
+                if (!this.ctx) this.init(); 
+                audioSys.init(); audioSys.resume(); // Ensure audio
+                this.active = true; this.mode = mode;
+                this.score = 0; this.targetScore = 5;
+                this.player.holding = null; this.customers = [];
+                this.timeLeft = 60;
+                
+                document.getElementById('minigame-container').style.display = 'flex';
+                document.getElementById('menu-screen').style.display = 'none';
+                document.getElementById('end-screen').style.display = 'none';
+                document.getElementById('btn-mini-exit').style.display = (mode === 'practice') ? 'block' : 'none';
+                
+                const timerDisplay = document.getElementById('mini-timer');
+                if(mode === 'practice') {
+                    timerDisplay.style.display = 'none';
+                } else {
+                    timerDisplay.style.display = 'block';
+                    if(this.timerInterval) clearInterval(this.timerInterval);
+                    this.timerInterval = setInterval(() => {
+                        this.timeLeft--;
+                        timerDisplay.innerText = this.timeLeft;
+                        if(this.timeLeft <= 0) this.fail();
+                    }, 1000);
+                }
+
+                this.playMusic();
+                this.spawnCustomer();
+                requestAnimationFrame(()=>this.loop());
+            },
+            playMusic() {
+                let n = 0;
+                const notes = [523, 659, 784, 659, 523, 494, 440, 494];
+                if(this.arcadeInterval) clearInterval(this.arcadeInterval);
+                this.arcadeInterval = setInterval(() => {
+                    if(!this.active) return;
+                    audioSys.playTone(notes[n % notes.length], 'square', 0.1, 0.1);
+                    n++;
+                }, 200);
+            },
+            spawnCustomer() {
+                if(this.customers.length > 0) return; 
+                const wants = Math.random() > 0.5 ? 'pink' : 'brown';
+                this.customers.push({ wants: wants, x: 140, y: 240, w: 20, h: 30, state: 'walking' });
+            },
+            loop() {
+                if(!this.active) return;
+                if(keys['w']) this.move(0, -1);
+                if(keys['s']) this.move(0, 1);
+                if(keys['a']) this.move(-1, 0);
+                if(keys['d']) this.move(1, 0);
+
+                this.update(); 
+                this.draw();
+                requestAnimationFrame(()=>this.loop());
+            },
+            update() {
+                this.customers.forEach((c, i) => {
+                    if(c.state === 'walking') { c.y -= 2; if(c.y <= 180) c.state = 'waiting'; }
+                });
+                this.machines.forEach(m => { if(this.rectCollide(this.player, m)) this.player.holding = m.type; });
+                this.customers.forEach((c, i) => {
+                    if(c.state === 'waiting' && this.rectCollide(this.player, c)) {
+                        if(this.player.holding === c.wants) {
+                            this.customers.splice(i, 1); this.player.holding = null; this.score++;
+                            audioSys.playTone(880, 'sine', 0.1, 0.2);
+                            if(this.score >= this.targetScore) this.complete();
+                            else setTimeout(()=>this.spawnCustomer(), 1000);
+                        } else if (this.player.holding) audioSys.playTone(150, 'sawtooth', 0.2, 0.2);
+                    }
+                });
+            },
+            draw() {
+                const ctx = this.ctx;
+                if (!ctx) return; 
+                
+                ctx.imageSmoothingEnabled = false;
+                ctx.fillStyle = '#ffccdd'; ctx.fillRect(0,0,320,240); 
+                ctx.fillStyle = '#ccffcc'; ctx.fillRect(0,180,320,60); 
+                ctx.fillStyle = '#aaffaa';
+                for(let i=0; i<320; i+=20) { if((i/20)%2===0) ctx.fillRect(i, 180, 20, 60); }
+
+                this.machines.forEach(m => { 
+                    ctx.fillStyle = m.color; ctx.fillRect(m.x, m.y, m.w, m.h); 
+                    ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.fillRect(m.x+5, m.y+5, 10, 5);
+                });
+                
+                ctx.fillStyle = '#aa8855'; ctx.fillRect(0, 175, 320, 10); 
+
+                this.customers.forEach(c => {
+                    ctx.fillStyle = '#fff'; ctx.fillRect(c.x, c.y, c.w, c.h); 
+                    ctx.strokeStyle = '#555'; ctx.beginPath(); ctx.moveTo(c.x+15, c.y+10); ctx.lineTo(c.x+15, c.y-30); ctx.stroke();
+                    ctx.fillStyle = c.wants === 'pink' ? '#ff66cc' : '#8b4513'; ctx.beginPath(); ctx.arc(c.x+15, c.y-30, 15, 0, Math.PI*2); ctx.fill();
+                });
+
+                const p = this.player; 
+                ctx.fillStyle = p.color; ctx.fillRect(p.x, p.y, p.w, p.h);
+                ctx.fillStyle = '#ccaa00'; ctx.fillRect(p.x-4, p.y-6, 4, 10); ctx.fillRect(p.x+p.w, p.y-6, 4, 10);
+                ctx.fillStyle = 'black'; ctx.fillRect(p.x+4, p.y+4, 4, 4); ctx.fillRect(p.x+12, p.y+4, 4, 4); ctx.fillRect(p.x+8, p.y+12, 4, 2); 
+
+                if(p.holding) {
+                    ctx.fillStyle = p.holding === 'pink' ? '#ff66cc' : '#8b4513';
+                    ctx.fillRect(p.x+6, p.y+10, 8, 8);
+                }
+
+                ctx.fillStyle = 'black'; ctx.font = '10px "Press Start 2P"';
+                ctx.fillText(`HELADOS: ${this.score}/${this.targetScore}`, 10, 15);
+            },
+            move(dx, dy) {
+                const spd = 4; 
+                this.player.x += dx * spd; this.player.y += dy * spd;
+                if(this.player.x<0)this.player.x=0; if(this.player.x>300)this.player.x=300;
+                if(this.player.y<0)this.player.y=0; if(this.player.y>185)this.player.y=185;
+            },
+            rectCollide(r1, r2) { return (r1.x < r2.x+r2.w && r1.x+r1.w > r2.x && r1.y < r2.y+r2.h && r1.y+r1.h > r2.y); },
+            complete() {
+                this.active = false; clearInterval(this.timerInterval); clearInterval(this.arcadeInterval);
+                if(this.mode === 'story') game.endNightSuccess();
+                else { alert("¡Práctica completada!"); this.quit(); }
+            },
+            fail() {
+                this.active = false; clearInterval(this.timerInterval); clearInterval(this.arcadeInterval);
+                alert("¡Se acabó el tiempo!");
+                this.start('story'); 
+            },
+            quit() {
+                this.active = false; clearInterval(this.timerInterval); clearInterval(this.arcadeInterval);
+                document.getElementById('minigame-container').style.display = 'none';
+                document.getElementById('menu-screen').style.display = 'flex';
+            }
+        };
+
+        // --- LÓGICA DE JUEGO PRINCIPAL ---
+        const game = {
+            active: false, paused: false, night: 1, battery: 100, music: 100, hour: 0,
+            lightOn: false, hidden: false, hideTimer: 0,
+            ai: {
+                door: 0, window: 0, doorState: 0, winState: 0, patience: 100, grotesquePos: 'none'
+            },
+            nextAttack: 0, clockInterval: null, ambientInterval: null,
+
+            start(continueGame) {
+                audioSys.init(); audioSys.resume();
+                if (!world.renderer) world.init();
+                if(continueGame) {
+                    const s = localStorage.getItem('nightmare3d_night');
+                    this.night = s ? parseInt(s) : 1;
+                } else this.night = 1;
+
+                this.resetNight();
+            },
+            startNight(n) {
+                audioSys.init(); audioSys.resume();
+                if (!world.renderer) world.init();
+                this.night = n;
+                this.resetNight();
+            },
+            resetNight() {
+                this.active = true; this.paused = false; this.battery = 100; this.music = 100; this.hour = 0;
+                this.ai = { door:0, window:0, doorState:0, winState:0, patience:100, grotesquePos:'none' };
+                this.setLight(false); this.hidden = false; document.getElementById('sheets-overlay').classList.remove('active'); world.targetCameraY = 1.6;
+                ['menu-screen','end-screen','pause-screen','jumpscare-overlay','golden-jumpscare'].forEach(id => document.getElementById(id).style.display='none');
+                document.getElementById('ui-game').style.display = 'block';
+                world.lookingAt = 'door'; world.targetRotationY = 0;
+                
+                ['door','window','door_pale','grotesque'].forEach(n => world.setVisible(n, false));
+
+                this.startAmbient();
+                this.scheduleAttack();
+                
+                const hourMs = (this.night === 7) ? 60000 : 45000;
+                if(this.clockInterval) clearInterval(this.clockInterval);
+                this.clockInterval = setInterval(() => this.tickClock(), hourMs);
+                
+                requestAnimationFrame(t => this.loop(t));
+                this.updateHUD();
+            },
+            retry() { this.resetNight(); },
+
+            loop(time) {
+                if(!this.active) return;
+                const dt = 0.016; 
+                if(!this.paused) {
+                    if(keys[' ']) this.setLight(true); else this.setLight(false);
+                    if(keys['a']) world.rotateCamera(); 
+                    
+                    this.updateLogic(dt);
+                    if(world.renderer) world.update(dt);
+                }
+                requestAnimationFrame(t => this.loop(t));
+            },
+
+            updateLogic(dt) {
+                if(this.lightOn) { this.battery -= 0.5 * dt; if(this.battery<=0) this.setLight(false); }
+                let musDrain = 0.5 + (this.night * 0.1);
+                this.music -= musDrain * dt;
+                if(this.music <= 0) this.jumpscare("LA COSA BAJO LA CAMA (CAJA MÚSICA)", 'bed');
+
+                if(Date.now() > this.nextAttack) {
+                    if(this.night === 7) this.triggerGrotesque();
+                    else this.triggerStandard();
+                    this.scheduleAttack();
+                }
+
+                this.checkSurvival(dt);
+                this.updateHUD();
+            },
+
+            scheduleAttack() {
+                let min = 20000 - (this.night * 2000); if(min<4000) min=4000;
+                this.nextAttack = Date.now() + min + Math.random()*5000;
+            },
+
+            triggerStandard() {
+                let roll = Math.random();
+                if(roll < 0.3) {
+                    if(this.ai.winState === 0) { this.ai.window=1; this.ai.winState=2; world.setVisible('window', true); audioSys.playTone(100,'sawtooth',0.5); }
+                } else if (roll < 0.7) {
+                    if(this.ai.doorState === 0) { this.ai.door=1; this.ai.doorState=2; world.setVisible('door', true); audioSys.playTone(100,'sawtooth',0.5); }
+                } else {
+                    if(this.ai.doorState === 0) { this.ai.door=2; this.ai.doorState=2; world.setVisible('door_pale', true); audioSys.playTone(800,'sine',0.5); } 
+                }
+                this.ai.patience = 100;
+            },
+
+            triggerGrotesque() {
+                let pos = Math.random() > 0.5 ? 'door' : 'window';
+                this.ai.grotesquePos = pos;
+                world.setVisible('grotesque', true);
+                if(pos==='door') world.objects['grotesque'].position.set(0,0,-3.5);
+                else world.objects['grotesque'].position.set(0,0,3.5);
+                audioSys.playTone(50,'sawtooth',1.0);
+                this.ai.patience = 100;
+            },
+
+            checkSurvival(dt) {
+                if(this.night === 7 && this.ai.grotesquePos !== 'none') {
+                    if(!this.hidden) {
+                        let look = (this.ai.grotesquePos === world.lookingAt);
+                        if(look && !this.lightOn) this.ai.patience -= 40 * dt; 
+                        else if (!look) this.ai.patience -= 10 * dt;
+                        
+                        if(this.ai.patience <= 0) this.jumpscare("EL GROTESCO TE ALCANZÓ", 'face');
+                    }
+                }
+                else {
+                    if(this.ai.winState === 2) {
+                        if(!this.hidden) {
+                            if(world.lookingAt==='window' && !this.lightOn) this.ai.patience -= 20 * dt;
+                            else this.ai.patience -= 5 * dt;
+                            if(this.ai.patience <= 0) this.jumpscare("LA SOMBRA ENTRÓ POR LA VENTANA", 'face');
+                        }
+                    }
+                    if(this.ai.doorState === 2) {
+                        if(this.ai.door === 1) {
+                            if(!this.hidden) {
+                                if(world.lookingAt==='door' && !this.lightOn) this.ai.patience -= 20 * dt;
+                                else this.ai.patience -= 5 * dt;
+                                if(this.ai.patience <= 0) this.jumpscare("LA SOMBRA ENTRÓ", 'face');
+                            }
+                        }
+                        else if (this.ai.door === 2) {
+                            if(this.lightOn && world.lookingAt === 'door') {
+                                this.jumpscare("NO DEBISTE ILUMINAR AL PÁLIDO", 'face');
+                            }
+                            if(this.hidden) {
+                                this.hideTimer += dt;
+                                if(this.hideTimer > 5) { 
+                                    this.ai.doorState = 0;
+                                    world.setVisible('door_pale', false);
+                                    audioSys.playTone(400, 'sine', 0.5); 
+                                    this.hideTimer = 0;
+                                }
+                            } else {
+                                this.ai.patience -= 8 * dt;
+                                if(this.ai.patience <= 0) this.jumpscare("EL PÁLIDO TE VIO", 'face');
+                            }
+                        }
+                    }
+                }
+            },
+
+            setLight(on) {
+                if(this.hidden || this.paused || this.battery <= 0) on = false;
+                this.lightOn = on;
+                // AJUSTE: Intensidad reducida de 150 a 60 para que no queme la imagen
+                if(world.lights.flashlight) world.lights.flashlight.intensity = on ? 60.0 : 0;
+                // Luz de rebote reducida proporcionalmente
+                if(world.lights.bounce) world.lights.bounce.intensity = on ? 0.3 : 0;
+
+                if(on) {
+                    if(this.night === 7) {
+                        if(this.ai.grotesquePos === world.lookingAt) {
+                            this.ai.grotesquePos = 'none';
+                            world.setVisible('grotesque', false);
+                            audioSys.playTone(200,'square',0.2);
+                        }
+                    } else {
+                        if(world.lookingAt==='door' && this.ai.doorState===2 && this.ai.door===1) { 
+                            this.ai.doorState=0; world.setVisible('door', false); audioSys.playTone(200,'square',0.2);
+                        }
+                        if(world.lookingAt==='window' && this.ai.winState===2) {
+                            this.ai.winState=0; world.setVisible('window', false); audioSys.playTone(200,'square',0.2);
+                        }
+                    }
+                }
+            },
+
+            windMusic() {
+                if(this.hidden || this.paused) return;
+                this.music = Math.min(100, this.music + 15);
+                audioSys.playTone(600+this.music, 'triangle', 0.05, 0.3);
+            },
+            toggleHide() {
+                if(this.paused) return;
+                this.hidden = !this.hidden;
+                const ov = document.getElementById('sheets-overlay');
+                if(this.hidden) { 
+                    ov.classList.add('active'); 
+                    this.setLight(false); 
+                    world.targetCameraY = 0.5; 
+                    this.hideTimer = 0; 
+                } else { 
+                    ov.classList.remove('active'); 
+                    world.targetCameraY = 1.6; 
+                }
+            },
+            tickClock() {
+                if(!this.active || this.paused) return;
+                this.hour++;
+                let dH = this.hour === 0 ? 12 : this.hour;
+                document.getElementById('ui-clock').innerText = dH + ":00 AM";
+                audioSys.playTone(300,'sine',0.5);
+
+                const target = (this.night === 7) ? 8 : 6;
+                if(this.hour >= target) this.triggerMinigame();
+            },
+            triggerMinigame() {
+                this.active = false;
+                if(this.ambientInterval) clearInterval(this.ambientInterval);
+                document.getElementById('ui-game').style.display = 'none';
+                if(this.night === 7) {
+                    this.goldenJumpscare();
+                } else {
+                    minigame.start('story');
+                }
+            },
+            goldenJumpscare() {
+                document.getElementById('golden-jumpscare').style.display = 'flex';
+                audioSys.playJumpscare();
+                setTimeout(() => {
+                    document.getElementById('golden-jumpscare').style.display = 'none';
+                    this.endNightSuccess();
+                }, 3000);
+            },
+            endNightSuccess() {
+                localStorage.setItem('nightmare3d_night', this.night + 1);
+                
+                if(this.night === 7) localStorage.setItem('nightmare3d_beaten', 'true');
+
+                document.getElementById('end-screen').style.display = 'flex';
+                document.getElementById('end-title').innerText = "NOCHE " + this.night + " SUPERADA";
+                document.getElementById('end-title').className = "text-5xl text-green-500 font-[Creepster] mb-4";
+                document.getElementById('end-reason').innerText = "Sobreviviste hasta el amanecer.";
+                document.getElementById('save-msg').style.display = 'block';
+                
+                const btn = document.getElementById('btn-retry');
+                btn.style.display = 'inline-block';
+                btn.innerText = "SIGUIENTE NOCHE";
+                btn.onclick = () => game.startNight(this.night + 1);
+                
+                this.updateMenuButtons();
+            },
+            jumpscare(r, type) {
+                if(!this.active) return;
+                this.active = false;
+                if(this.ambientInterval) clearInterval(this.ambientInterval);
+                const ov = document.getElementById('jumpscare-overlay');
+                ov.innerHTML = ''; 
+                
+                let svgContent = '';
+                if(type === 'bed') {
+                    svgContent = `<svg viewBox="0 0 100 100" class="scare-svg"><rect width="100" height="100" fill="black"/><circle cx="30" cy="50" r="5" fill="red"/><circle cx="70" cy="50" r="5" fill="red"/></svg>`;
+                } else {
+                    svgContent = `<svg viewBox="0 0 100 100" class="scare-svg"><path d="M10,10 Q50,50 90,10 Q100,50 90,90 Q50,60 10,90 Q0,50 10,10" fill="#100" stroke="red"/><circle cx="30" cy="40" r="8" fill="white"/><circle cx="30" cy="40" r="2" fill="black"/><circle cx="70" cy="40" r="8" fill="white"/><circle cx="70" cy="40" r="2" fill="black"/><path d="M20,70 Q50,100 80,70" fill="black"/></svg>`;
+                }
+                ov.innerHTML = svgContent;
+                ov.style.display = 'flex';
+                audioSys.playJumpscare();
+
+                setTimeout(() => {
+                    ov.style.display = 'none';
+                    document.getElementById('end-screen').style.display = 'flex';
+                    document.getElementById('end-title').innerText = "MUERTO";
+                    document.getElementById('end-reason').innerText = r;
+                    document.getElementById('save-msg').style.display = 'none';
+                    const btn = document.getElementById('btn-retry');
+                    btn.innerText = "REINTENTAR";
+                    btn.onclick = () => game.retry();
+                }, 2000);
+            },
+            updateHUD() {
+                document.getElementById('bar-music').style.width = this.music + '%';
+                document.getElementById('val-music').innerText = Math.floor(this.music) + '%';
+                document.getElementById('bar-battery').style.width = this.battery + '%';
+                document.getElementById('val-battery').innerText = Math.floor(this.battery) + '%';
+                document.getElementById('ui-night').innerText = "NOCHE " + this.night;
+            },
+            startAmbient() {
+                if(this.ambientInterval) clearInterval(this.ambientInterval);
+                
+                // NIGHT 1-6 (Distorted Music Box)
+                if(this.night < 7) {
+                    let n = 0;
+                    const melody = [261, 293, 311, 261, 233, 311];
+                    this.ambientInterval = setInterval(() => {
+                        if(this.paused) return;
+                        let f = melody[n % melody.length];
+                        audioSys.playTone(f, 'triangle', 1, 0.1);
+                        audioSys.playTone(f-5, 'sawtooth', 1, 0.05); // Dissonance
+                        n++;
+                    }, 3000);
+                } 
+                // NIGHT 7 (Laughs)
+                else {
+                    this.ambientInterval = setInterval(() => {
+                        if(this.paused) return;
+                        if(Math.random() > 0.6) {
+                            for(let i=0; i<6; i++) {
+                                setTimeout(() => audioSys.playTone(600 - (i*50), 'sawtooth', 0.05, 0.2), i*80);
+                            }
+                        }
+                    }, 4000);
+                }
+            },
+            togglePause() { 
+                if (!this.active) return;
+                this.paused = !this.paused;
+                document.getElementById('pause-screen').style.display = this.paused ? 'flex' : 'none';
+            },
+            quit() { 
+                location.reload(); 
+            },
+            updateMenuButtons() {
+                try {
+                    const saved = localStorage.getItem('nightmare3d_night');
+                    const btn = document.getElementById('btn-continue');
+                    if(saved && parseInt(saved) > 1) {
+                        btn.style.display = 'inline-block';
+                        btn.innerText = `CONTINUAR (NOCHE ${saved})`;
+                    } else { btn.style.display = 'none'; }
+                    
+                    if(localStorage.getItem('nightmare3d_beaten')) {
+                        document.getElementById('level-select').style.display = 'flex';
+                    }
+                } catch(e) {}
+            }
+        };
+
+        // Input para Rotar Camara (One Shot)
+        let rotating = false;
+        window.addEventListener('keydown', e => {
+            const k = e.key.toLowerCase();
+            keys[k] = true; 
+            if((k==='a' || k==='d') && !rotating && game.active && !minigame.active) {
+                world.rotateCamera(); rotating = true;
+            }
+            if(k==='m') game.windMusic();
+            if(k==='s') game.toggleHide();
+            if(k==='p') game.togglePause();
+        });
+        window.addEventListener('keyup', e => {
+            const k = e.key.toLowerCase();
+            keys[k] = false;
+            if(k==='a' || k==='d') rotating = false;
+        });
+
+        // Check nivel desbloqueado
+        game.updateMenuButtons();
+
+    </script>
+</body>
+</html>
